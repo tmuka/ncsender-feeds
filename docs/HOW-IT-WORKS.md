@@ -114,8 +114,11 @@ say), it gets the machine's max feed instead of 4000.
 A **small bit** goes the other way. When its chip makes less than
 **150 mm/min**, the spindle **speeds up** to reach 150 at the same chip:
 `rpm = 150 / (flutes × chip)`, rounded up to 100, but not past the
-spindle's max (24000 when not known). `rpmRaised` says so. Small bits are
-made to run fast, and a quicker feed at the same chip is easier to watch.
+spindle's max (24000 when not known), and to the machine's max feed if
+that is under 150. `rpmRaised` says so. Small bits are made to run fast,
+and a quicker feed at the same chip is easier to watch. The speed-up aims
+at the Average chip, since RPM doesn't change with the style, so a
+Conservative feed in wood or foam comes out under 150 (× 0.75).
 
 *Example:* a 0.8 mm 2-flute bit in aluminum: chip 0.0036 mm, 18000 × 2 ×
 0.0036 = 129.6 < 150, so rpm = 150 / 0.0072 = 20833 → **20900**, feed 150.
@@ -138,11 +141,16 @@ the machine's max feed; the next step caps it, and `capped` says so.
 
 ### 5. Feed limits
 
-`feed = min(feed, maxFeed)`, rounded to whole mm/min, at least 1. The feed
+`feed = min(feed, maxFeed)`, rounded to whole mm/min. A bit of 0 (or not a
+number) gets a feed and plunge of 0, for the plugin to catch. The feed
 is **never raised past the material's chip**: if a small bit is still
 under 150 mm/min at the spindle's max (step 3), it stays there. A 0.5 mm
 1-flute bit in aluminum gets 24000 RPM and 54 mm/min. Until 0.2.0 it got
 150 mm/min, 3.7 × its chip, which snaps a bit that small.
+
+Below about 0.2 mm the chip (under a micron in aluminum) is smaller than
+the edge's radius and a hobby spindle's runout. The formula doesn't model
+that; set bits that small by hand.
 
 ### 6. Depth per pass
 
@@ -251,7 +259,7 @@ and not here.
 | `9.5` | compression bit size (3/8") from which a pass is 1 × D unless Aggressive | full depth with a big bit asks more of a hobby spindle than it has |
 | `6` | compression bit size from which a pass may be 3 × D | stiff enough |
 | `3` | compression bit size from which a pass may be 2 × D; 3 × D pass | under 3 mm a long pass snaps it |
-| `1` | 1 × D compression pass; no style change; least feed, mm/min | identity; a bit too small for any chip still gets a feed that isn't 0 |
+| `1` | 1 × D compression pass; no style change; fewest flutes | identity; fewer flutes than 1 is read as not given (2) |
 | `0` | "not given" for limits and lengths | identity |
 | `1e-9` | rounding guard when counting passes | 18 / 9 is 2 passes, not 3 |
 
@@ -282,7 +290,8 @@ Material values and assumptions, newest first. Say what a change was based on.
   feed made a 0.5 mm bit in aluminum cut a chip 3.7 × the material's; now
   the spindle speeds up toward its max instead (`rpmRaised`), and the feed
   stays under 150 when it must. The least plunge (60) no longer goes past
-  half the feed. Based on the chip formula itself: no test cut yet.
+  half the feed. A bad bit size gives a feed of 0, and fewer than 1 flute
+  is read as 2. Based on the chip formula itself: no test cut yet.
 
 - **0.1.1 (2026-11-25):** documentation only (this page, CONTRIBUTING,
   CLAUDE.md, CI). No change to the numbers.

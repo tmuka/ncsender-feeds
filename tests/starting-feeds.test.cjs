@@ -51,14 +51,39 @@ test('a small bit turns faster to keep its chip, and the feed is never raised pa
   // RPM doesn't change with the style; Aggressive's chip still applies.
   assert.equal(startingFeeds(0.5, 1, 'aluminum', {}, 'aggressive').rpm, 24000);
   assert.equal(startingFeeds(0.5, 1, 'aluminum', {}, 'aggressive').feedMm, 68); // 24000 x 0.0028125 = 67.5
-  // No chip is heavier than the material's, for any bit from 0.1 mm.
-  for (const k of Object.keys(MATERIALS)) for (const d of [0.1, 0.2, 0.5, 0.8, 1, 1.5, 2]) {
-    const f = startingFeeds(d, 2, k);
-    assert.ok(f.chipMm <= Math.min(MATERIALS[k].maxChip, MATERIALS[k].chip * d) + 1e-12, `${k} ${d} mm: chip ${f.chipMm}`);
-    assert.ok(f.plungeMm <= f.feedMm, `${k} ${d} mm: plunge past the feed`);
-  }
-  // A bit of 0 doesn't divide by zero.
-  assert.ok(Number.isFinite(startingFeeds(0, 2, 'mdf').rpm));
+  // No chip is heavier than the material's (x1.25 on Aggressive), and no
+  // plunge faster than the feed, for any small bit, style, limits or pass.
+  const limits = [{}, { maxRpm: 18000 }, { maxRpm: 30000 }, { minRpm: 10000, maxRpm: 24000 }, { maxFeed: 100 }, { maxFeed: 1000, maxPlunge: 50 }];
+  const deeps = [undefined, { stepMm: 2 }, { compression: true, depthMm: 6, fluteMm: 4 }];
+  for (const k of Object.keys(MATERIALS)) for (const d of [0.1, 0.2, 0.5, 0.8, 1, 1.5, 2, 3])
+    for (const n of [1, 2, 3]) for (const style of ['conservative', 'average', 'aggressive']) for (const L of limits) for (const D of deeps) {
+      const f = startingFeeds(d, n, k, L, style, D), most = Math.min(MATERIALS[k].maxChip, MATERIALS[k].chip * d * (style === 'aggressive' ? 1.25 : 1));
+      const what = `${k} ${d} mm ${n}fl ${style} ${JSON.stringify(L)} ${JSON.stringify(D)}`;
+      assert.ok(f.chipMm <= most + 1e-12, `${what}: chip ${f.chipMm}`);
+      assert.ok(f.plungeMm <= f.feedMm, `${what}: plunge past the feed`);
+      assert.ok(!(f.rpmRaised && f.rpmLowered), `${what}: slowed and sped up`);
+      assert.ok(Number.isInteger(f.rpm) && f.rpm > 0, `${what}: rpm ${f.rpm}`);
+    }
+  // A machine max feed under 150: 0.2 mm 2-flute softwood, chip 0.0024,
+  // 18000 x 2 x 0.0024 = 86.4 < 100: aim at 100, 100 / 0.0048 = 20833 -> 20900
+  // RPM, 100.32 -> capped at 100.
+  const slow = startingFeeds(0.2, 2, 'softwood', { maxFeed: 100 });
+  assert.deepEqual([slow.rpm, slow.feedMm, slow.rpmRaised], [20900, 100, true]);
+  // ...and one slowed for that max feed isn't sped back up: 1 mm softwood,
+  // chip 0.012, 18000 x 2 x 0.012 = 432 > 100, slowed to 12000 (the floor).
+  const slowed = startingFeeds(1, 2, 'softwood', { maxFeed: 100 });
+  assert.deepEqual([slowed.rpm, slowed.rpmLowered, slowed.rpmRaised], [12000, true, false]);
+  // A fractional spindle max is rounded down: 24000.5 -> 24000.
+  assert.equal(startingFeeds(0.5, 1, 'aluminum', { maxRpm: 24000.5 }).rpm, 24000);
+  // Conservative wood speeds up like Average (RPM doesn't change with the
+  // style), then x0.75: 0.3 mm 2-flute MDF, chip 0.0036, 150 / 0.0072 = 20833
+  // -> 20900; 20900 x 0.0072 x 0.75 = 112.86 -> 113, plunge min(60, 56.5) -> 57.
+  const cons = startingFeeds(0.3, 2, 'mdf', {}, 'conservative');
+  assert.deepEqual([cons.rpm, cons.feedMm, cons.plungeMm], [20900, 113, 57]);
+  // A bad bit size gives a feed of 0 for the plugin to catch, and fewer than
+  // 1 flute is read as 2 (a negative RPM would reach the G-code).
+  for (const d of [0, -3, NaN]) assert.deepEqual([startingFeeds(d, 2, 'mdf').feedMm, startingFeeds(d, 2, 'mdf').plungeMm], [0, 0], `bit ${d}`);
+  assert.deepEqual(startingFeeds(0.5, -1, 'aluminum'), startingFeeds(0.5, 2, 'aluminum'));
 });
 
 test('an unknown material is read as MDF', () => {

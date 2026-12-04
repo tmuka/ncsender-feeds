@@ -57,7 +57,7 @@ export function startingFeeds(bitMm, flutes, material, limits, style, deep) {
   // 12000 RPM or the spindle's minimum (below it a hobby
   // spindle's torque falls off); one that still needs more there,
   // a surfacing bit, say, gets it, up to the machine's max feed ($110).
-  var cut = Math.min(m.maxChip, m.chip * bitMm), n = flutes || 2;
+  var d = bitMm > 0 ? bitMm : 0, cut = Math.min(m.maxChip, m.chip * d), n = flutes >= 1 ? flutes : 2;
   var startFeed = Math.min(L.maxFeed || 4000, 4000), slowest = Math.min(rpm, Math.max(L.minRpm || 0, 12000));
   var rpmLowered = rpm * n * cut > startFeed && rpm > slowest;
   if (rpmLowered) rpm = Math.max(slowest, Math.round(startFeed / (n * cut) / 100) * 100);
@@ -66,12 +66,13 @@ export function startingFeeds(bitMm, flutes, material, limits, style, deep) {
   // instead, up to the spindle's max, so the chip stays the material's.
   // The feed is never raised past the chip: a heavier chip snaps a small
   // bit, so at the spindle's max the feed may stay under 150.
-  var top = L.maxRpm || 24000;
-  var rpmRaised = cut > 0 && rpm * n * cut < 150 && rpm < top;
-  if (rpmRaised) rpm = Math.min(top, Math.ceil(150 / (n * cut) / 100) * 100);
+  // Not past the machine's max feed, nor for a bit already slowed for it.
+  var top = Math.floor(L.maxRpm || 24000), aim = Math.min(150, startFeed);
+  var rpmRaised = !rpmLowered && cut > 0 && rpm * n * cut < aim && rpm < top;
+  if (rpmRaised) rpm = Math.min(top, Math.ceil(aim / (n * cut) / 100) * 100);
   var perRev = rpm * n;
   var avg = Math.min(maxFeed, perRev * cut);
-  var raw = S.chip < 1 ? avg * (m.keepChip ? 1 : S.chip) : perRev * Math.min(m.maxChip, m.chip * bitMm * S.chip);
+  var raw = S.chip < 1 ? avg * (m.keepChip ? 1 : S.chip) : perRev * Math.min(m.maxChip, m.chip * d * S.chip);
   var D = deep || {}, step = Math.max(0.05, bitMm * m.stepdown * S.cut), passes = 0;
   if (D.compression && m.wood && D.depthMm > 0 && bitMm > 0) {
     var times = bitMm >= 9.5 && style !== 'aggressive' ? 1 : bitMm >= 6 ? 3 : bitMm >= 3 ? 2 : 1;
@@ -88,7 +89,7 @@ export function startingFeeds(bitMm, flutes, material, limits, style, deep) {
     var eased = raw * Math.max(0.75, 1 - 0.125 * (ratio - 1)), least = Math.min(raw, perRev * (m.minChip || 0) * S.chip);
     raw = Math.max(eased, least);
   }
-  var exact = Math.min(maxFeed, raw), feed = Math.max(1, Math.round(exact)), deepChip = shallow > 0 ? exact / shallow : 1;
+  var exact = Math.min(maxFeed, raw), feed = Math.round(exact), deepChip = shallow > 0 ? exact / shallow : 1;
   return { rpm: rpm, chipMm: exact / perRev, feedMm: feed, capped: raw > maxFeed, maxFeedMm: maxFeed, rpmLowered: rpmLowered, rpmRaised: rpmRaised, deepChip: deepChip, passes: passes,
            plungeMm: Math.round(Math.min(L.maxPlunge || Infinity, startFeed * 0.3, Math.max(feed * 0.3, Math.min(60, feed * 0.5)))), stepMm: step, stepoverPct: Math.round(Math.min(0.9, m.stepover * S.cut) * 100) };
 }
