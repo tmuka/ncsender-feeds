@@ -111,6 +111,15 @@ about 12000 RPM a hobby spindle's torque falls off.
 If the bit still needs more feed at that slowest RPM (a surfacing bit,
 say), it gets the machine's max feed instead of 4000.
 
+A **small bit** goes the other way. When its chip makes less than
+**150 mm/min**, the spindle **speeds up** to reach 150 at the same chip:
+`rpm = 150 / (flutes × chip)`, rounded up to 100, but not past the
+spindle's max (24000 when not known). `rpmRaised` says so. Small bits are
+made to run fast, and a quicker feed at the same chip is easier to watch.
+
+*Example:* a 0.8 mm 2-flute bit in aluminum: chip 0.0036 mm, 18000 × 2 ×
+0.0036 = 129.6 < 150, so rpm = 150 / 0.0072 = 20833 → **20900**, feed 150.
+
 *Example:* a 1/2" 2-flute bit in MDF: chip 0.1524 mm, 18000 × 2 × 0.1524 =
 5486 > 4000, so rpm = 4000 / (2 × 0.1524) = 13123 → **13100**, and the
 feed comes out at 3993.
@@ -129,9 +138,11 @@ the machine's max feed; the next step caps it, and `capped` says so.
 
 ### 5. Feed limits
 
-`feed = clamp(feed, 150, maxFeed)`, rounded to whole mm/min. Below 150 mm/min
-a tiny bit (say 0.5 mm in aluminum) would barely move; at that size the
-operator should set the feed by hand anyway.
+`feed = min(feed, maxFeed)`, rounded to whole mm/min, at least 1. The feed
+is **never raised past the material's chip**: if a small bit is still
+under 150 mm/min at the spindle's max (step 3), it stays there. A 0.5 mm
+1-flute bit in aluminum gets 24000 RPM and 54 mm/min. Until 0.2.0 it got
+150 mm/min, 3.7 × its chip, which snaps a bit that small.
 
 ### 6. Depth per pass
 
@@ -190,6 +201,8 @@ overlaps its last pass enough not to leave a ridge.
 | 1/4" 1-flute, acrylic | 16000 | 0.0952 | 1524 | 457 | 1.905 | 40 % |  |
 | 1/4" 1-flute, acrylic, Conservative | 16000 | 0.0952 | 1524 | 457 | 1.429 | 30 % |  |
 | 1/8" 2-flute, aluminum | 18000 | 0.0143 | 514 | 154 | 0.318 | 25 % |  |
+| 0.8 mm 2-flute, aluminum (spindle speeds up) | 20900 | 0.0036 | 150 | 60 | 0.08 | 25 % | spindle sped up |
+| 0.5 mm 1-flute, aluminum | 24000 | 0.0023 | 54 | 27 | 0.05 | 25 % | spindle sped up |
 | 1/4" compression, MDF, 18 mm deep | 18000 | 0.0587 | 2114 | 634 | 18 | 45 % | 1 pass, deep pass: chip × 0.771 |
 | 1/8" compression, MDF, 18 mm deep | 18000 | 0.0381 | 1372 | 412 | 6 | 45 % | 3 passes |
 | 1/4" 2-flute, MDF, 12.7 mm pass typed | 18000 | 0.0667 | 2400 | 720 | 3.175 | 45 % | deep pass: chip × 0.875 |
@@ -208,6 +221,7 @@ overlaps its last pass enough not to leave a ridge.
 | `capped` | The machine's max feed held the feed back |
 | `maxFeedMm` | The highest feed this bit was allowed (4000, or the machine's max for a big bit) |
 | `rpmLowered` | The spindle was slowed to keep the chip (step 3) |
+| `rpmRaised` | The spindle was sped up for a small bit, to keep the chip (step 3) |
 | `deepChip` | How much a deep pass took off the feed, 1 = nothing (step 7) |
 | `passes` | Compression bit passes, else 0 (step 6) |
 
@@ -219,14 +233,15 @@ and not here.
 
 | Value | Where | Why |
 |---|---|---|
-| `24000` | max RPM when the spindle's isn't known | the usual hobby spindle's top speed |
+| `24000` | max RPM when the spindle's isn't known; the most a small bit is sped up to | the usual hobby spindle's top speed |
 | `4000` | starting feed cap, mm/min | quick enough for wood on a hobby router without asking too much of a belt machine's rigidity |
 | `12000` | slowest RPM when slowing for a big bit | below it a hobby spindle's torque falls off |
-| `100` | RPM rounding when slowing | spindle speeds read as round numbers |
+| `100` | RPM rounding when slowing or speeding up | spindle speeds read as round numbers |
 | `2` | flutes when not given; 2 × D compression pass from 3 mm | the most common router bit; a 3–6 mm bit can take 2 × D |
-| `150` | least feed, mm/min | a tiny bit still moves; set it by hand at that size |
+| `150` | feed under which a small bit's spindle speeds up, mm/min | small bits are made to run fast; a feed that slow is hard to watch. Not a floor: the chip wins |
 | `0.3` | plunge share of the feed | an end mill cuts poorly straight down |
-| `60` | least plunge, mm/min | the same, for a slow feed |
+| `60` | least plunge, mm/min, up to half the feed | the same, for a slow feed |
+| `0.5` | the most of the feed the least plunge lifts it to | a small bit's plunge is never as fast as its feed |
 | `0.05` | least depth per pass, mm | a pass that still removes something |
 | `0.9` | most stepover share | enough overlap not to leave a ridge |
 | `0.75` | Conservative chip and cut; least deep-pass chip share | a quarter less load |
@@ -236,7 +251,7 @@ and not here.
 | `9.5` | compression bit size (3/8") from which a pass is 1 × D unless Aggressive | full depth with a big bit asks more of a hobby spindle than it has |
 | `6` | compression bit size from which a pass may be 3 × D | stiff enough |
 | `3` | compression bit size from which a pass may be 2 × D; 3 × D pass | under 3 mm a long pass snaps it |
-| `1` | 1 × D compression pass; no style change | identity |
+| `1` | 1 × D compression pass; no style change; least feed, mm/min | identity; a bit too small for any chip still gets a feed that isn't 0 |
 | `0` | "not given" for limits and lengths | identity |
 | `1e-9` | rounding guard when counting passes | 18 / 9 is 2 passes, not 3 |
 
@@ -262,6 +277,12 @@ Things the formula doesn't model yet. Each is a fair place to contribute.
 ## Changes
 
 Material values and assumptions, newest first. Say what a change was based on.
+
+- **0.2.0 (2026-12-04):** small bits keep their chip. The 150 mm/min least
+  feed made a 0.5 mm bit in aluminum cut a chip 3.7 × the material's; now
+  the spindle speeds up toward its max instead (`rpmRaised`), and the feed
+  stays under 150 when it must. The least plunge (60) no longer goes past
+  half the feed. Based on the chip formula itself: no test cut yet.
 
 - **0.1.1 (2026-11-25):** documentation only (this page, CONTRIBUTING,
   CLAUDE.md, CI). No change to the numbers.

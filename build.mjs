@@ -36,6 +36,8 @@ const EXAMPLES = [
   ['1/4" 1-flute, acrylic', [6.35, 1, 'acrylic']],
   ['1/4" 1-flute, acrylic, Conservative', [6.35, 1, 'acrylic', {}, 'conservative']],
   ['1/8" 2-flute, aluminum', [3.175, 2, 'aluminum']],
+  ['0.8 mm 2-flute, aluminum (spindle speeds up)', [0.8, 2, 'aluminum']],
+  ['0.5 mm 1-flute, aluminum', [0.5, 1, 'aluminum']],
   ['1/4" compression, MDF, 18 mm deep', [6.35, 2, 'mdf', {}, 'average', { compression: true, depthMm: 18, fluteMm: 22 }]],
   ['1/8" compression, MDF, 18 mm deep', [3.175, 2, 'mdf', {}, 'average', { compression: true, depthMm: 18, fluteMm: 12 }]],
   ['1/4" 2-flute, MDF, 12.7 mm pass typed', [6.35, 2, 'mdf', {}, 'average', { stepMm: 12.7 }]],
@@ -45,7 +47,7 @@ const examples = [
   '|---|---|---|---|---|---|---|---|',
   ...EXAMPLES.map(([label, args]) => {
     const f = startingFeeds(...args);
-    const notes = [f.rpmLowered && 'spindle slowed', f.capped && 'feed capped', f.passes && `${f.passes} pass${f.passes > 1 ? 'es' : ''}`, f.deepChip < 1 && `deep pass: chip × ${r(f.deepChip, 3)}`].filter(Boolean).join(', ');
+    const notes = [f.rpmLowered && 'spindle slowed', f.rpmRaised && 'spindle sped up', f.capped && 'feed capped', f.passes && `${f.passes} pass${f.passes > 1 ? 'es' : ''}`, f.deepChip < 1 && `deep pass: chip × ${r(f.deepChip, 3)}`].filter(Boolean).join(', ');
     return `| ${label} | ${f.rpm} | ${r(f.chipMm)} | ${f.feedMm} | ${f.plungeMm} | ${r(f.stepMm, 3)} | ${f.stepoverPct} % | ${notes} |`;
   }),
 ];

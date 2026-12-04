@@ -25,10 +25,40 @@ test('the chip is capped for big bits, and the feed by the machine', () => {
 test('spindle range and minimum feeds', () => {
   assert.equal(startingFeeds(6, 2, 'mdf', { maxRpm: 12000 }).rpm, 12000);
   assert.equal(startingFeeds(6, 2, 'foam', { minRpm: 15000 }).rpm, 15000);
-  const tiny = startingFeeds(0.5, 1, 'aluminum');
-  assert.equal(tiny.feedMm, 150);
-  assert.equal(tiny.plungeMm, 60);
+  assert.equal(startingFeeds(6, 1, 'mdf').plungeMm, Math.round(startingFeeds(6, 1, 'mdf').feedMm * 0.3));
   assert.equal(startingFeeds(6, 1, 'mdf').feedMm * 2 - startingFeeds(6, 2, 'mdf').feedMm, 0);
+});
+
+// A 0.5 mm bit in aluminum used to get 150 mm/min, 3.7x its chip, which
+// snaps a bit that small.
+test('a small bit turns faster to keep its chip, and the feed is never raised past it', () => {
+  // 0.5 mm 1-flute: chip 0.0045 x 0.5 = 0.00225 mm; at 18000, 40.5 mm/min.
+  // 150 needs 150 / 0.00225 = 66667 RPM, over 24000, so 24000:
+  // 24000 x 0.00225 = 54 mm/min. Plunge: 0.3 x 54 = 16.2, lifted to half
+  // the feed, 27 (not 60, past the feed).
+  const tiny = startingFeeds(0.5, 1, 'aluminum');
+  assert.deepEqual([tiny.rpm, tiny.feedMm, tiny.plungeMm, tiny.rpmRaised], [24000, 54, 27, true]);
+  assert.ok(Math.abs(tiny.chipMm - 0.00225) < 1e-9);
+  // 0.8 mm 2-flute: chip 0.0036, 18000 x 2 x 0.0036 = 129.6. 150 / 0.0072 =
+  // 20833 -> 20900 RPM: 20900 x 0.0072 = 150.48 -> 150; plunge min(60, 75) = 60.
+  const small = startingFeeds(0.8, 2, 'aluminum');
+  assert.deepEqual([small.rpm, small.feedMm, small.plungeMm, small.rpmRaised], [20900, 150, 60, true]);
+  // The spindle's max holds it: 18000 x 0.00225 = 40.5 -> 41, plunge 20.5 -> 21.
+  const held = startingFeeds(0.5, 1, 'aluminum', { maxRpm: 18000 });
+  assert.deepEqual([held.rpm, held.feedMm, held.plungeMm, held.rpmRaised], [18000, 41, 21, false]);
+  // 1 mm 2-flute: 18000 x 2 x 0.0045 = 162, already over 150: no change.
+  assert.deepEqual([startingFeeds(1, 2, 'aluminum').rpm, startingFeeds(1, 2, 'aluminum').rpmRaised], [18000, false]);
+  // RPM doesn't change with the style; Aggressive's chip still applies.
+  assert.equal(startingFeeds(0.5, 1, 'aluminum', {}, 'aggressive').rpm, 24000);
+  assert.equal(startingFeeds(0.5, 1, 'aluminum', {}, 'aggressive').feedMm, 68); // 24000 x 0.0028125 = 67.5
+  // No chip is heavier than the material's, for any bit from 0.1 mm.
+  for (const k of Object.keys(MATERIALS)) for (const d of [0.1, 0.2, 0.5, 0.8, 1, 1.5, 2]) {
+    const f = startingFeeds(d, 2, k);
+    assert.ok(f.chipMm <= Math.min(MATERIALS[k].maxChip, MATERIALS[k].chip * d) + 1e-12, `${k} ${d} mm: chip ${f.chipMm}`);
+    assert.ok(f.plungeMm <= f.feedMm, `${k} ${d} mm: plunge past the feed`);
+  }
+  // A bit of 0 doesn't divide by zero.
+  assert.ok(Number.isFinite(startingFeeds(0, 2, 'mdf').rpm));
 });
 
 test('an unknown material is read as MDF', () => {

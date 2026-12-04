@@ -64,6 +64,13 @@ function startingFeeds(bitMm, flutes, material, limits, style, deep) {
   var rpmLowered = rpm * n * cut > startFeed && rpm > slowest;
   if (rpmLowered) rpm = Math.max(slowest, Math.round(startFeed / (n * cut) / 100) * 100);
   var maxFeed = rpm <= slowest && rpm * n * cut > startFeed ? Math.max(startFeed, L.maxFeed || 0) : startFeed;
+  // A small bit whose chip makes less than 150 mm/min turns faster
+  // instead, up to the spindle's max, so the chip stays the material's.
+  // The feed is never raised past the chip: a heavier chip snaps a small
+  // bit, so at the spindle's max the feed may stay under 150.
+  var top = L.maxRpm || 24000;
+  var rpmRaised = cut > 0 && rpm * n * cut < 150 && rpm < top;
+  if (rpmRaised) rpm = Math.min(top, Math.ceil(150 / (n * cut) / 100) * 100);
   var perRev = rpm * n;
   var avg = Math.min(maxFeed, perRev * cut);
   var raw = S.chip < 1 ? avg * (m.keepChip ? 1 : S.chip) : perRev * Math.min(m.maxChip, m.chip * bitMm * S.chip);
@@ -78,14 +85,14 @@ function startingFeeds(bitMm, flutes, material, limits, style, deep) {
   if (D.fluteMm > 0) step = Math.min(step, D.fluteMm);
   var pass = D.stepMm > 0 ? D.stepMm : step, ratio = bitMm > 0 ? pass / bitMm : 0;
   // deepChip: how much the deep pass took off the feed, after the caps.
-  var shallow = Math.min(maxFeed, Math.max(150, raw));
+  var shallow = Math.min(maxFeed, raw);
   if (!m.keepChip && ratio > 1 && raw > 0) {
     var eased = raw * Math.max(0.75, 1 - 0.125 * (ratio - 1)), least = Math.min(raw, perRev * (m.minChip || 0) * S.chip);
     raw = Math.max(eased, least);
   }
-  var exact = Math.min(maxFeed, Math.max(150, raw)), feed = Math.round(exact), deepChip = exact / shallow;
-  return { rpm: rpm, chipMm: exact / perRev, feedMm: feed, capped: raw > maxFeed, maxFeedMm: maxFeed, rpmLowered: rpmLowered, deepChip: deepChip, passes: passes,
-           plungeMm: Math.round(Math.min(L.maxPlunge || Infinity, startFeed * 0.3, Math.max(60, feed * 0.3))), stepMm: step, stepoverPct: Math.round(Math.min(0.9, m.stepover * S.cut) * 100) };
+  var exact = Math.min(maxFeed, raw), feed = Math.max(1, Math.round(exact)), deepChip = shallow > 0 ? exact / shallow : 1;
+  return { rpm: rpm, chipMm: exact / perRev, feedMm: feed, capped: raw > maxFeed, maxFeedMm: maxFeed, rpmLowered: rpmLowered, rpmRaised: rpmRaised, deepChip: deepChip, passes: passes,
+           plungeMm: Math.round(Math.min(L.maxPlunge || Infinity, startFeed * 0.3, Math.max(feed * 0.3, Math.min(60, feed * 0.5)))), stepMm: step, stepoverPct: Math.round(Math.min(0.9, m.stepover * S.cut) * 100) };
 }
 
 module.exports = { MATERIALS: MATERIALS, startingFeeds: startingFeeds };
